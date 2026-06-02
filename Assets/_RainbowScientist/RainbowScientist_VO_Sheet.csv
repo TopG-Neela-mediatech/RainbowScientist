@@ -1,0 +1,17 @@
+voiceover_text,emotion,activity_name,voiceover_title
+"Welcome to the Rainbow Lab, little scientist! Let's help bring this sleepy gray world to life!",Happy,RainbowScientist,OnSelectionScene / OnGameStart 01
+"Hey there, Scientist! Are you ready to fill the sky with beautiful, glowing colors?",Happy,RainbowScientist,OnSelectionScene / OnGameStart 02
+"Welcome back! The world starts as a gray canvas. Let's make it shine with VIBGYOR!",Happy,RainbowScientist,OnSelectionScene / OnGameStart 03
+"Let's look at all the magical colors of the rainbow together. Violet! Indigo! Blue! Green! Yellow! Orange! Red!",Happy,RainbowScientist,OnLevelStart01
+"First, let's paint our primary colors. Choose Red, Yellow, or Blue from your panel!",Happy,RainbowScientist,OnLevelStart02
+"We need primary colors to build our rainbow base! Can you select Red, Yellow, or Blue and tap the landscape?",Happy,RainbowScientist,OnLevelStart03
+"Incredible! You colored the entire rainbow and woke up the sun! You are a master Rainbow Scientist!",Happy,RainbowScientist,OnLevelComplete01
+"Look at those colors shine! You've brought the whole landscape to life. Amazing job!",Happy,RainbowScientist,OnLevelComplete02
+"You did it, Scientist! The world is fully colored and beautiful now. Thank you!",Happy,RainbowScientist,OnLevelComplete03
+"Oh! That color doesn't match this band. Let's check our panel and try another one!",Angry,RainbowScientist,OnIncorrectDrag01
+"Oops! Try selecting a different color for this band!",Angry,RainbowScientist,OnIncorrectDrag02
+"Almost! Try checking your equipped paint brush color again.",Angry,RainbowScientist,OnIncorrectDrag03
+"Beautiful paint splash! That band looks absolutely radiant!",Happy,RainbowScientist,OnCorrectDrag
+"Wow! You painted the primary colors! Now, let's mix colors in our bubbling bucket to discover new ones!",Energy,RainbowScientist,Tutorial01
+"Tap any two colors on your panel to drop them into the bucket. Let's see what they make!",Energy,RainbowScientist,Tutorial02
+"To make Indigo, select your primary Blue and your newly unlocked Violet. Mix them together in the bucket!",Energy,RainbowScientist,Tutorial03
