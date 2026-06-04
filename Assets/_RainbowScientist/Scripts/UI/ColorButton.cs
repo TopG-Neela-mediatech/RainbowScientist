@@ -26,6 +26,7 @@ namespace RainbowScientist.UI
         private Button buttonComponent;
         private bool isUnlocked = false;
         private bool isSelected = false;
+        private bool isPulsing = false;
         private Vector3 targetScale = Vector3.one;
 
         public VIBGYORColor ColorType => colorType;
@@ -53,6 +54,14 @@ namespace RainbowScientist.UI
 
         private void Update()
         {
+            if (isPulsing)
+            {
+                // Synchronized globally via Time.time
+                float pulseAmount = 1f + Mathf.Sin(Time.time * 6f) * 0.1f; // Pulse +/- 10%
+                Vector3 baseScale = isSelected ? (Vector3.one * selectScale) : Vector3.one;
+                targetScale = baseScale * pulseAmount;
+            }
+
             // Smoothly lerp scale for nice bouncing selection feel
             transform.localScale = Vector3.Lerp(transform.localScale, targetScale, Time.deltaTime * transitionSpeed);
         }
@@ -87,7 +96,26 @@ namespace RainbowScientist.UI
                 selectionGlow.SetActive(isSelected);
             }
 
-            targetScale = isSelected ? (Vector3.one * selectScale) : Vector3.one;
+            if (!isPulsing)
+            {
+                targetScale = isSelected ? (Vector3.one * selectScale) : Vector3.one;
+            }
+        }
+
+        /// <summary>
+        /// Enables or disables the guide pulsing state.
+        /// </summary>
+        public void SetPulseState(bool pulse)
+        {
+            if (isPulsing == pulse) return;
+
+            isPulsing = pulse;
+            Debug.Log($"[ColorButton-{colorType}] Pulse guide state changed to: {isPulsing}");
+
+            if (!isPulsing)
+            {
+                targetScale = isSelected ? (Vector3.one * selectScale) : Vector3.one;
+            }
         }
 
         private void HandleClick()

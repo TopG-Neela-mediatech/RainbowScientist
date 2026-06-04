@@ -2,15 +2,14 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using RainbowScientist.Core;
 
 namespace RainbowScientist.Rainbow
 {
-    using RainbowScientist.Core;
-
     /// <summary>
     /// Represents an individual band of the UI VIBGYOR rainbow.
-    /// Handles coloring states, defaults, and glows for the band AND any mapped environment images
-    /// on its corresponding layer, allowing them to color smoothly in unison.
+    /// Handles coloring states by setting the alpha of UI Image components in unison,
+    /// and manages outline glows.
     /// </summary>
     [RequireComponent(typeof(Image))]
     public class RainbowBand : MonoBehaviour
@@ -22,11 +21,6 @@ namespace RainbowScientist.Rainbow
         [Tooltip("Add the band image and any associated environment images (like grass, sun, clouds) on this layer that should color together.")]
         [SerializeField] private List<Image> targetImages = new List<Image>();
 
-        [Header("Visual Properties")]
-        [SerializeField] private Color targetColor = Color.white;
-        [SerializeField] private Color grayscaleColor = new Color(0.7f, 0.7f, 0.7f, 1.0f);
-        [SerializeField] private float colorTransitionDuration = 0.8f;
-
         [Header("Highlight Settings")]
         [SerializeField] private Image highlightOutlineRenderer;
         [SerializeField] private float pulseSpeed = 4f;
@@ -34,7 +28,6 @@ namespace RainbowScientist.Rainbow
 
         private bool isColored = false;
         private Coroutine pulseCoroutine;
-        private Coroutine transitionCoroutine;
 
         public VIBGYORColor ColorType => colorType;
         public bool IsColored => isColored;
@@ -52,54 +45,52 @@ namespace RainbowScientist.Rainbow
                 }
             }
             
-            // Set all target visual layers to grayscale initially
+            // Set all target visual layers to transparent initially (Grayscale background shows underneath)
             foreach (var img in targetImages)
             {
                 if (img != null)
                 {
-                    img.color = grayscaleColor;
+                    Color c = img.color;
+                    c.a = 0f;
+                    img.color = c;
                 }
             }
+            Debug.Log($"[RainbowBand-{colorType}] Initialized. Mapped target images count: {targetImages.Count}. Set alpha to 0 to show grayscale.");
 
             if (highlightOutlineRenderer != null)
             {
-                // Ensure highlight outline is invisible initially
-                Color oColor = highlightOutlineRenderer.color;
-                oColor.a = 0f;
-                highlightOutlineRenderer.color = oColor;
+                Color c = highlightOutlineRenderer.color;
+                c.a = 0f;
+                highlightOutlineRenderer.color = c;
             }
         }
 
+        private Coroutine fadeCoroutine;
+
         /// <summary>
-        /// Instantly or smoothly transition the band and all mapped environment elements on its layer into their colored states.
+        /// Instantly changes target UI images' alpha to reveal/hide the colorful layer.
         /// </summary>
         public void SetColored(bool colored)
         {
             if (isColored == colored) return;
 
             isColored = colored;
-            
-            // Stop any active color transition coroutines
-            if (transitionCoroutine != null)
+            Debug.Log($"[RainbowBand-{colorType}] Setting colored: {isColored} (Setting target alpha to {(isColored ? 1f : 0f)})");
+
+            if (fadeCoroutine != null)
             {
-                StopCoroutine(transitionCoroutine);
-                transitionCoroutine = null;
+                StopCoroutine(fadeCoroutine);
+                fadeCoroutine = null;
             }
 
-            Color destinationColor = isColored ? targetColor : grayscaleColor;
-
-            if (gameObject.activeInHierarchy)
+            // Set alpha on target image renderers
+            foreach (var img in targetImages)
             {
-                transitionCoroutine = StartCoroutine(TransitionColorCoroutine(destinationColor));
-            }
-            else
-            {
-                foreach (var img in targetImages)
+                if (img != null)
                 {
-                    if (img != null)
-                    {
-                        img.color = destinationColor;
-                    }
+                    Color c = img.color;
+                    c.a = isColored ? 1f : 0f;
+                    img.color = c;
                 }
             }
 
@@ -111,21 +102,79 @@ namespace RainbowScientist.Rainbow
         }
 
         /// <summary>
+        /// Smoothly fades the target images' alpha to 1.0f.
+        /// </summary>
+        public void FadeIn(float duration)
+        {
+            if (isColored) return;
+
+            isColored = true;
+            Debug.Log($"[RainbowBand-{colorType}] Setting colored: True (Fading target alpha to 1.0f over {duration}s)");
+
+            StopHighlight();
+
+            if (fadeCoroutine != null)
+            {
+                StopCoroutine(fadeCoroutine);
+            }
+            fadeCoroutine = StartCoroutine(FadeInCoroutine(duration));
+        }
+
+        private IEnumerator FadeInCoroutine(float duration)
+        {
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float alpha = Mathf.Clamp01(elapsed / duration);
+                foreach (var img in targetImages)
+                {
+                    if (img != null)
+                    {
+                        Color c = img.color;
+                        c.a = alpha;
+                        img.color = c;
+                    }
+                }
+                yield return null;
+            }
+
+            foreach (var img in targetImages)
+            {
+                if (img != null)
+                {
+                    Color c = img.color;
+                    c.a = 1f;
+                    img.color = c;
+                }
+            }
+            fadeCoroutine = null;
+        }
+
+        /// <summary>
         /// Starts the white pulsing outline/glow highlight.
         /// </summary>
         public void StartHighlight()
         {
-            if (highlightOutlineRenderer == null || isColored) return;
+            if (isColored) return;
 
-            StopHighlight();
+            // Don't restart the highlight if it's already running
+            if (pulseCoroutine != null) return;
+
+            Debug.Log($"[RainbowBand-{colorType}] StartHighlight outline pulse guide.");
+
             pulseCoroutine = StartCoroutine(PulseCoroutine());
         }
 
         /// <summary>
-        /// Stops the pulsing outline/glow highlight.
+        /// Stops the pulsing outline/glow highlight and restores original state.
         /// </summary>
         public void StopHighlight()
         {
+            if (pulseCoroutine == null) return;
+
+            Debug.Log($"[RainbowBand-{colorType}] StopHighlight setting alpha to 0.");
+
             if (pulseCoroutine != null)
             {
                 StopCoroutine(pulseCoroutine);
@@ -140,60 +189,21 @@ namespace RainbowScientist.Rainbow
             }
         }
 
-        private IEnumerator TransitionColorCoroutine(Color destinationColor)
-        {
-            int count = targetImages.Count;
-            Color[] startColors = new Color[count];
-            
-            // Capture starting color of each image in the layer
-            for (int i = 0; i < count; i++)
-            {
-                if (targetImages[i] != null)
-                {
-                    startColors[i] = targetImages[i].color;
-                }
-            }
-
-            float elapsed = 0f;
-
-            while (elapsed < colorTransitionDuration)
-            {
-                elapsed += Time.deltaTime;
-                float t = elapsed / colorTransitionDuration;
-
-                // Smoothly lerp all images in unison
-                for (int i = 0; i < count; i++)
-                {
-                    if (targetImages[i] != null)
-                    {
-                        targetImages[i].color = Color.Lerp(startColors[i], destinationColor, t);
-                    }
-                }
-                yield return null;
-            }
-
-            // Lock in final colors
-            for (int i = 0; i < count; i++)
-            {
-                if (targetImages[i] != null)
-                {
-                    targetImages[i].color = destinationColor;
-                }
-            }
-            
-            transitionCoroutine = null;
-        }
-
         private IEnumerator PulseCoroutine()
         {
-            Color baseColor = highlightOutlineRenderer.color;
+            Color baseColor = highlightOutlineRenderer != null ? highlightOutlineRenderer.color : Color.white;
             
             while (true)
             {
-                // Smooth sinusoidal alpha pulse
-                float alpha = (Mathf.Sin(Time.time * pulseSpeed) + 1f) * 0.5f * maxPulseAlpha;
-                baseColor.a = alpha;
-                highlightOutlineRenderer.color = baseColor;
+                float wave = (Mathf.Sin(Time.time * pulseSpeed) + 1f) * 0.5f;
+
+                // Smooth sinusoidal alpha pulse (for outline glow overlay)
+                if (highlightOutlineRenderer != null)
+                {
+                    baseColor.a = wave * maxPulseAlpha;
+                    highlightOutlineRenderer.color = baseColor;
+                }
+
                 yield return null;
             }
         }

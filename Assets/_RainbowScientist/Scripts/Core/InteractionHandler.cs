@@ -29,6 +29,7 @@ namespace RainbowScientist.Core
             if (Instance == null)
             {
                 Instance = this;
+                Debug.Log("[InteractionHandler] Instance initialized.");
             }
             else
             {
@@ -45,6 +46,11 @@ namespace RainbowScientist.Core
             {
                 rainbowController = FindObjectOfType<RainbowController>();
             }
+
+            if (rainbowController == null)
+            {
+                Debug.LogWarning("[InteractionHandler] RainbowController not found in the scene! Clicks will not trigger paint events.");
+            }
         }
 
         /// <summary>
@@ -52,6 +58,8 @@ namespace RainbowScientist.Core
         /// </summary>
         public void OnPointerClick(PointerEventData eventData)
         {
+            Debug.Log($"[InteractionHandler] OnPointerClick received! Screen Coordinates: {eventData.position}");
+
             // Capture click position in screen coordinates
             Vector2 clickScreenPosition = eventData.position;
 
@@ -59,12 +67,14 @@ namespace RainbowScientist.Core
             Vector3 clickWorldPosition = Vector3.zero;
             if (mainCamera != null)
             {
-                // Push forward slightly past the camera clipping plane so it renders on top
+                // Push forward slightly past the camera clipping plane so it renders on top of the UI
                 clickWorldPosition = mainCamera.ScreenToWorldPoint(new Vector3(clickScreenPosition.x, clickScreenPosition.y, 5f));
+                Debug.Log($"[InteractionHandler] Converted screen point {clickScreenPosition} to camera world position {clickWorldPosition}");
             }
             else
             {
                 clickWorldPosition = clickScreenPosition;
+                Debug.LogWarning("[InteractionHandler] MainCamera is null! Using raw screen coordinate as particle spawn position.");
             }
 
             HandlePlayAreaClick(clickWorldPosition);
@@ -72,23 +82,42 @@ namespace RainbowScientist.Core
 
         private void HandlePlayAreaClick(Vector3 clickWorldPosition)
         {
+            if (GameManager.Instance == null)
+            {
+                Debug.LogError("[InteractionHandler] GameManager.Instance is null! Click cannot be processed.");
+                return;
+            }
+
             GameState state = GameManager.Instance.CurrentState;
             VIBGYORColor colorToPaint = VIBGYORColor.None;
 
-            if (state == GameState.PrimaryColoring)
+            if (state == GameState.PrimaryColoring || state == GameState.SecondaryMixing)
             {
-                // Must paint using the active selection on the Color Panel
-                colorToPaint = ColorPanelController.Instance.ActiveSingleSelection;
+                if (ColorPanelController.Instance != null)
+                {
+                    colorToPaint = ColorPanelController.Instance.ActiveSingleSelection;
+                    Debug.Log($"[InteractionHandler] State: {state}. Selected equipped color: {colorToPaint}");
+                }
+                else
+                {
+                    Debug.LogWarning("[InteractionHandler] ColorPanelController.Instance is null during click!");
+                }
             }
-            else if (state == GameState.SecondaryMixing)
+            else
             {
-                // Must paint using the mixed color ready in the Mixing Bucket
-                colorToPaint = MixingBucketController.Instance.CurrentMixedColor;
+                Debug.Log($"[InteractionHandler] Click ignored. Active state is {state} (no coloring active).");
+                return;
             }
 
             if (colorToPaint == VIBGYORColor.None)
             {
-                Debug.Log("[InteractionHandler] No color active to paint with. Click ignored.");
+                Debug.Log("[InteractionHandler] Paint equipped color is None. Prompt the user to select or mix a color.");
+                return;
+            }
+
+            if (rainbowController == null)
+            {
+                Debug.LogError("[InteractionHandler] Cannot paint! RainbowController reference is missing.");
                 return;
             }
 
@@ -97,6 +126,8 @@ namespace RainbowScientist.Core
             
             if (success)
             {
+                Debug.Log($"[InteractionHandler] Paint success! Triggering star splash particles at {clickWorldPosition} for color {colorToPaint}");
+                
                 // Trigger dynamic splash particles at the tap position
                 SpawnSplashParticles(clickWorldPosition, colorToPaint);
 
@@ -115,13 +146,17 @@ namespace RainbowScientist.Core
             }
             else
             {
-                Debug.Log($"[InteractionHandler] Band for color {colorToPaint} is either already colored or not ready.");
+                Debug.Log($"[InteractionHandler] Paint failed! Band for color {colorToPaint} is either already colored or not eligible to paint.");
             }
         }
 
         private void SpawnSplashParticles(Vector3 pos, VIBGYORColor color)
         {
-            if (splashParticlesPrefab == null) return;
+            if (splashParticlesPrefab == null)
+            {
+                Debug.LogWarning("[InteractionHandler] SplashParticlesPrefab is not assigned! No splash visual will be spawned.");
+                return;
+            }
 
             ParticleSystem ps = Instantiate(splashParticlesPrefab, pos, Quaternion.identity);
             

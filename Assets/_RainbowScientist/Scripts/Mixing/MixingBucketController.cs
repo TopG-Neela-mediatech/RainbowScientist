@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -7,14 +8,24 @@ namespace RainbowScientist.Mixing
 {
     using RainbowScientist.Core;
     using RainbowScientist.UI;
+    using RainbowScientist.Rainbow;
 
     /// <summary>
     /// Controls the bottom mixing bucket.
-    /// Drives slide transitions, computes color-mixing recipes, and manages the visual formula display.
+    /// Drives slide transitions, asks for ingredients sequentially, and unlocks the resulting color.
     /// </summary>
     public class MixingBucketController : MonoBehaviour
     {
         public static MixingBucketController Instance { get; private set; }
+
+        private enum MixingState
+        {
+            Idle,
+            WaitingForFirst,
+            WaitingForSecond,
+            Mixing,
+            Done
+        }
 
         [Header("UI Structure")]
         [SerializeField] private RectTransform bucketRect;
@@ -22,7 +33,26 @@ namespace RainbowScientist.Mixing
         [SerializeField] private Image resultColorImage;
         [SerializeField] private Button paintEquipButton;
 
+        [Header("Color Splat Swapping")]
+        [SerializeField] private Image leftColorImage;
+        [SerializeField] private Image rightColorImage;
+        [SerializeField] private Image finalColorImage;
+
+        [Header("Color Splat Sprites")]
+        [SerializeField] private Sprite redSplat;
+        [SerializeField] private Sprite orangeSplat;
+        [SerializeField] private Sprite yellowSplat;
+        [SerializeField] private Sprite greenSplat;
+        [SerializeField] private Sprite blueSplat;
+        [SerializeField] private Sprite indigoSplat;
+        [SerializeField] private Sprite violetSplat;
+
         [Header("Slide Transition Settings")]
+        [SerializeField] private bool useOffsetsForSlide = true;
+        [SerializeField] private float onScreenTop = 650f;
+        [SerializeField] private float onScreenBottom = -850f;
+        [SerializeField] private float offScreenTop = 850f;
+        [SerializeField] private float offScreenBottom = -1050f;
         [SerializeField] private Vector2 onScreenPosition = Vector2.zero;
         [SerializeField] private Vector2 offScreenPosition = new Vector2(0f, -400f);
         [SerializeField] private float slideDuration = 0.6f;
@@ -31,20 +61,39 @@ namespace RainbowScientist.Mixing
         [SerializeField] private float mixDelay = 0.8f;
         [SerializeField] private Animator bucketAnimator; // Optional
 
+        private MixingState mixState = MixingState.Idle;
+        private VIBGYORColor currentTargetColor = VIBGYORColor.None;
+        private VIBGYORColor firstIngredient = VIBGYORColor.None;
+        private VIBGYORColor secondIngredient = VIBGYORColor.None;
+
         private VIBGYORColor currentMixedColor = VIBGYORColor.None;
-        private bool isMixing = false;
         private Coroutine mixCoroutine;
+        private Coroutine slideCoroutine;
 
         /// <summary>
         /// Gets the currently prepared mixed color ready for painting.
         /// </summary>
         public VIBGYORColor CurrentMixedColor => currentMixedColor;
 
+        /// <summary>
+        /// The ingredient the bucket is currently waiting for the player to click.
+        /// </summary>
+        public VIBGYORColor CurrentWaitingIngredient 
+        {
+            get 
+            {
+                if (mixState == MixingState.WaitingForFirst) return firstIngredient;
+                if (mixState == MixingState.WaitingForSecond) return secondIngredient;
+                return VIBGYORColor.None;
+            }
+        }
+
         private void Awake()
         {
             if (Instance == null)
             {
                 Instance = this;
+                Debug.Log("[MixingBucketController] Instance initialized.");
             }
             else
             {
@@ -55,7 +104,15 @@ namespace RainbowScientist.Mixing
             // Set initial position off-screen
             if (bucketRect != null)
             {
-                bucketRect.anchoredPosition = offScreenPosition;
+                if (useOffsetsForSlide)
+                {
+                    bucketRect.offsetMax = new Vector2(bucketRect.offsetMax.x, -offScreenTop);
+                    bucketRect.offsetMin = new Vector2(bucketRect.offsetMin.x, offScreenBottom);
+                }
+                else
+                {
+                    bucketRect.anchoredPosition = offScreenPosition;
+                }
             }
 
             if (paintEquipButton != null)
@@ -72,63 +129,170 @@ namespace RainbowScientist.Mixing
             {
                 formulaText.text = "Select two colors to mix!";
             }
+
+            // Initial hide of splats
+            if (leftColorImage != null) leftColorImage.gameObject.SetActive(false);
+            if (rightColorImage != null) rightColorImage.gameObject.SetActive(false);
+            if (finalColorImage != null) finalColorImage.gameObject.SetActive(false);
         }
 
         private void Start()
         {
             GameManager.OnStateChanged += HandleStateChanged;
-            ColorPanelController.OnMixingSelectionChanged += HandleMixingSelectionChanged;
+            RainbowController.OnTargetColorChanged += HandleTargetColorChanged;
+            ColorPanelController.OnColorClicked += HandleColorClicked;
+            Debug.Log("[MixingBucketController] Subscribed to GameManager and Rainbow/ColorPanel events.");
+
+            // FIX: Direct query of current state at startup to prevent script execution race conditions!
+            if (GameManager.Instance != null)
+            {
+                Debug.Log($"[MixingBucketController] Startup check: Current GameManager state is {GameManager.Instance.CurrentState}. Setting initial positions.");
+                HandleStateChanged(GameState.Intro, GameManager.Instance.CurrentState);
+            }
         }
 
         private void OnDestroy()
         {
             GameManager.OnStateChanged -= HandleStateChanged;
-            ColorPanelController.OnMixingSelectionChanged -= HandleMixingSelectionChanged;
+            RainbowController.OnTargetColorChanged -= HandleTargetColorChanged;
+            ColorPanelController.OnColorClicked -= HandleColorClicked;
+        }
+
+        private void Update()
+        {
+            // Sync pulsing scale with the global clock (matching ColorButton.cs)
+            float wave = 1f + Mathf.Sin(Time.time * 6f) * 0.08f;
+            Vector3 pulseScale = new Vector3(wave, wave, wave);
+
+            if (leftColorImage != null && leftColorImage.gameObject.activeSelf)
+            {
+                leftColorImage.transform.localScale = (mixState == MixingState.WaitingForFirst) ? pulseScale : Vector3.one;
+            }
+            if (rightColorImage != null && rightColorImage.gameObject.activeSelf)
+            {
+                rightColorImage.transform.localScale = (mixState == MixingState.WaitingForSecond) ? pulseScale : Vector3.one;
+            }
+            if (finalColorImage != null && finalColorImage.gameObject.activeSelf)
+            {
+                finalColorImage.transform.localScale = Vector3.one;
+            }
         }
 
         private void HandleStateChanged(GameState oldState, GameState newState)
         {
+            Debug.Log($"[MixingBucketController] Reacting to state transition: {oldState} -> {newState}");
+
             ClearBucket();
+
+            if (slideCoroutine != null)
+            {
+                StopCoroutine(slideCoroutine);
+                slideCoroutine = null;
+            }
 
             switch (newState)
             {
                 case GameState.Intro:
                 case GameState.InfoGuide:
                 case GameState.PrimaryColoring:
-                    StartCoroutine(SlideBucket(offScreenPosition));
+                    Debug.Log("[MixingBucketController] Sliding bucket Off-Screen.");
+                    slideCoroutine = StartCoroutine(SlideBucket(false));
                     break;
 
                 case GameState.SecondaryMixing:
-                    StartCoroutine(SlideBucket(onScreenPosition));
+                    Debug.Log("[MixingBucketController] Sliding bucket On-Screen.");
+                    slideCoroutine = StartCoroutine(SlideBucket(true));
                     break;
 
                 case GameState.OutroVictory:
-                    StartCoroutine(SlideBucket(offScreenPosition));
+                    Debug.Log("[MixingBucketController] Sliding bucket Off-Screen.");
+                    slideCoroutine = StartCoroutine(SlideBucket(false));
                     break;
             }
         }
 
-        private void HandleMixingSelectionChanged(VIBGYORColor c1, VIBGYORColor c2)
+        private void HandleTargetColorChanged(VIBGYORColor target)
         {
-            if (mixCoroutine != null)
-            {
-                StopCoroutine(mixCoroutine);
-                mixCoroutine = null;
-            }
+            if (target == VIBGYORColor.None) return;
 
-            if (c1 == VIBGYORColor.None || c2 == VIBGYORColor.None || c1 == c2)
-            {
-                ClearBucket();
-                return;
-            }
+            Debug.Log($"[MixingBucketController] New Target Color for Mixing: {target}");
+            currentTargetColor = target;
 
-            // Start the bubbling mix animation and formula calculation
-            mixCoroutine = StartCoroutine(MixColorsCoroutine(c1, c2));
+            // Get required ingredients
+            List<VIBGYORColor> ingredients = GetIngredientsFor(target);
+            if (ingredients != null && ingredients.Count == 2)
+            {
+                firstIngredient = ingredients[0];
+                secondIngredient = ingredients[1];
+                
+                ClearBucket(keepIngredients: false);
+                mixState = MixingState.WaitingForFirst;
+
+                if (leftColorImage != null)
+                {
+                    Sprite s = GetSplatSprite(firstIngredient);
+                    leftColorImage.sprite = s;
+                    leftColorImage.color = new Color(1f, 1f, 1f, 0.75f); // 75% opaque
+                    leftColorImage.gameObject.SetActive(s != null);
+                }
+
+                if (rightColorImage != null)
+                {
+                    Sprite s = GetSplatSprite(secondIngredient);
+                    rightColorImage.sprite = s;
+                    rightColorImage.color = new Color(1f, 1f, 1f, 0.75f); // 75% opaque
+                    rightColorImage.gameObject.SetActive(s != null);
+                }
+
+                if (finalColorImage != null)
+                {
+                    Sprite s = GetSplatSprite(target);
+                    finalColorImage.sprite = s;
+                    finalColorImage.color = new Color(1f, 1f, 1f, 0.75f); // 75% opaque
+                    finalColorImage.gameObject.SetActive(s != null);
+                }
+
+                if (formulaText != null)
+                {
+                    formulaText.text = $"We need to mix {target}! Tap the pulsing color.";
+                }
+            }
+        }
+
+        private void HandleColorClicked(VIBGYORColor clickedColor)
+        {
+            if (GameManager.Instance.CurrentState != GameState.SecondaryMixing) return;
+
+            if (mixState == MixingState.WaitingForFirst && clickedColor == firstIngredient)
+            {
+                Debug.Log($"[MixingBucketController] First ingredient '{firstIngredient}' tapped and added.");
+                if (leftColorImage != null)
+                {
+                    leftColorImage.color = new Color(1f, 1f, 1f, 1f); // 100% opaque
+                }
+                mixState = MixingState.WaitingForSecond;
+                
+                if (formulaText != null)
+                {
+                    formulaText.text = "Great! Now tap the next color.";
+                }
+            }
+            else if (mixState == MixingState.WaitingForSecond && clickedColor == secondIngredient)
+            {
+                Debug.Log($"[MixingBucketController] Second ingredient '{secondIngredient}' tapped and added. Starting mix!");
+                if (rightColorImage != null)
+                {
+                    rightColorImage.color = new Color(1f, 1f, 1f, 1f); // 100% opaque
+                }
+                mixState = MixingState.Mixing;
+
+                if (mixCoroutine != null) StopCoroutine(mixCoroutine);
+                mixCoroutine = StartCoroutine(MixColorsCoroutine(firstIngredient, secondIngredient));
+            }
         }
 
         private IEnumerator MixColorsCoroutine(VIBGYORColor c1, VIBGYORColor c2)
         {
-            isMixing = true;
             currentMixedColor = VIBGYORColor.None;
 
             if (paintEquipButton != null)
@@ -146,14 +310,16 @@ namespace RainbowScientist.Mixing
 
             if (result == VIBGYORColor.None)
             {
+                Debug.Log($"[MixingBucketController] Invalid recipe selection: {c1} + {c2} = No Mix.");
                 if (formulaText != null)
                 {
                     formulaText.text = $"{c1} + {c2} = ❌ No Mix!";
                 }
-                isMixing = false;
+                mixState = MixingState.Idle;
                 yield break;
             }
 
+            Debug.Log($"[MixingBucketController] Valid recipe detected. Mixing: {c1} + {c2} -> {result}");
             if (formulaText != null)
             {
                 formulaText.text = $"Mixing {c1} + {c2}... 🧪";
@@ -170,11 +336,11 @@ namespace RainbowScientist.Mixing
 
             // Mix completed!
             currentMixedColor = result;
-            isMixing = false;
+            mixState = MixingState.Done;
 
             if (formulaText != null)
             {
-                formulaText.text = $"{c1} + {c2} = {result}! 🎉";
+                formulaText.text = $"Unlocked {result}! Tap it on the right to equip it.";
             }
 
             if (resultColorImage != null)
@@ -182,12 +348,32 @@ namespace RainbowScientist.Mixing
                 resultColorImage.color = GetPaletteColor(result);
             }
 
-            if (paintEquipButton != null)
+            if (finalColorImage != null)
             {
-                paintEquipButton.gameObject.SetActive(true);
+                Sprite s = GetSplatSprite(result);
+                finalColorImage.sprite = s;
+                finalColorImage.color = new Color(1f, 1f, 1f, 1f); // 100% opaque
+                finalColorImage.gameObject.SetActive(s != null);
             }
 
-            Debug.Log($"[MixingBucketController] Successfully mixed {c1} + {c2} -> {result}");
+            if (ColorPanelController.Instance != null)
+            {
+                ColorPanelController.Instance.UnlockColor(result);
+            }
+
+            Debug.Log($"[MixingBucketController] Mixing complete. Unlocked color is: {currentMixedColor}");
+        }
+
+        private List<VIBGYORColor> GetIngredientsFor(VIBGYORColor target)
+        {
+            switch (target)
+            {
+                case VIBGYORColor.Orange: return new List<VIBGYORColor> { VIBGYORColor.Red, VIBGYORColor.Yellow };
+                case VIBGYORColor.Green: return new List<VIBGYORColor> { VIBGYORColor.Yellow, VIBGYORColor.Blue };
+                case VIBGYORColor.Violet: return new List<VIBGYORColor> { VIBGYORColor.Red, VIBGYORColor.Blue };
+                case VIBGYORColor.Indigo: return new List<VIBGYORColor> { VIBGYORColor.Blue, VIBGYORColor.Violet };
+                default: return null;
+            }
         }
 
         private VIBGYORColor CalculateMixResult(VIBGYORColor c1, VIBGYORColor c2)
@@ -197,33 +383,15 @@ namespace RainbowScientist.Mixing
             VIBGYORColor second = c1 < c2 ? c2 : c1;
 
             // Recipes:
-            // 🔴 Red (6) + 🟡 Yellow (4) = 🟠 Orange (5)
-            if (first == VIBGYORColor.Yellow && second == VIBGYORColor.Red)
-            {
-                return VIBGYORColor.Orange;
-            }
-            // 🟡 Yellow (4) + 🔵 Blue (2) = 🟢 Green (3)
-            if (first == VIBGYORColor.Blue && second == VIBGYORColor.Yellow)
-            {
-                return VIBGYORColor.Green;
-            }
-            // 🔴 Red (6) + 🔵 Blue (2) = 🟣 Violet (0)
-            if (first == VIBGYORColor.Violet && second == VIBGYORColor.Red) // Violet < Red
-            {
-                return VIBGYORColor.Violet;
-            }
-            // Wait, let's normalize check based on literal value
-            if ((first == VIBGYORColor.Blue && second == VIBGYORColor.Red) || (first == VIBGYORColor.Red && second == VIBGYORColor.Blue))
-            {
-                return VIBGYORColor.Violet;
-            }
-
-            // Progressive Palette Expansion Mixing (Indigo Tertiary mix)
-            // 🔵 Blue (2) + 🟣 Violet (0) = 🔵🟣 Indigo (1)
-            if (first == VIBGYORColor.Violet && second == VIBGYORColor.Blue)
-            {
-                return VIBGYORColor.Indigo;
-            }
+            // 🔴 Red + 🟡 Yellow = 🟠 Orange
+            if (first == VIBGYORColor.Yellow && second == VIBGYORColor.Red) return VIBGYORColor.Orange;
+            // 🟡 Yellow + 🔵 Blue = 🟢 Green
+            if (first == VIBGYORColor.Blue && second == VIBGYORColor.Yellow) return VIBGYORColor.Green;
+            // 🔴 Red + 🔵 Blue = 🟣 Violet
+            if ((first == VIBGYORColor.Blue && second == VIBGYORColor.Red) || (first == VIBGYORColor.Red && second == VIBGYORColor.Blue)) return VIBGYORColor.Violet;
+            if (first == VIBGYORColor.Violet && second == VIBGYORColor.Red) return VIBGYORColor.Violet;
+            // 🔵 Blue + 🟣 Violet = 🔵🟣 Indigo
+            if (first == VIBGYORColor.Violet && second == VIBGYORColor.Blue) return VIBGYORColor.Indigo;
 
             return VIBGYORColor.None;
         }
@@ -240,10 +408,25 @@ namespace RainbowScientist.Mixing
             }
         }
 
-        private void ClearBucket()
+        private Sprite GetSplatSprite(VIBGYORColor color)
+        {
+            switch (color)
+            {
+                case VIBGYORColor.Red: return redSplat;
+                case VIBGYORColor.Orange: return orangeSplat;
+                case VIBGYORColor.Yellow: return yellowSplat;
+                case VIBGYORColor.Green: return greenSplat;
+                case VIBGYORColor.Blue: return blueSplat;
+                case VIBGYORColor.Indigo: return indigoSplat;
+                case VIBGYORColor.Violet: return violetSplat;
+                default: return null;
+            }
+        }
+
+        private void ClearBucket(bool keepIngredients = false)
         {
             currentMixedColor = VIBGYORColor.None;
-            isMixing = false;
+            mixState = MixingState.Idle;
             
             if (formulaText != null)
             {
@@ -259,25 +442,78 @@ namespace RainbowScientist.Mixing
             {
                 paintEquipButton.gameObject.SetActive(false);
             }
+
+            if (!keepIngredients)
+            {
+                if (leftColorImage != null)
+                {
+                    leftColorImage.sprite = null;
+                    leftColorImage.gameObject.SetActive(false);
+                }
+                if (rightColorImage != null)
+                {
+                    rightColorImage.sprite = null;
+                    rightColorImage.gameObject.SetActive(false);
+                }
+            }
+
+            if (finalColorImage != null)
+            {
+                finalColorImage.sprite = null;
+                finalColorImage.gameObject.SetActive(false);
+            }
         }
 
-        private IEnumerator SlideBucket(Vector2 targetPos)
+        private IEnumerator SlideBucket(bool isOnScreen)
         {
             if (bucketRect == null) yield break;
 
-            Vector2 startPos = bucketRect.anchoredPosition;
             float elapsed = 0f;
 
-            while (elapsed < slideDuration)
+            if (useOffsetsForSlide)
             {
-                elapsed += Time.deltaTime;
-                // Sinusoidal deceleration slide
-                float t = Mathf.Sin((elapsed / slideDuration) * (Mathf.PI * 0.5f));
-                bucketRect.anchoredPosition = Vector2.Lerp(startPos, targetPos, t);
-                yield return null;
+                float startTop = -bucketRect.offsetMax.y;
+                float startBottom = bucketRect.offsetMin.y;
+                float targetTop = isOnScreen ? onScreenTop : offScreenTop;
+                float targetBottom = isOnScreen ? onScreenBottom : offScreenBottom;
+
+                Debug.Log($"[MixingBucketController] Sliding bucket Offsets: Top {startTop}->{targetTop}, Bottom {startBottom}->{targetBottom}");
+
+                while (elapsed < slideDuration)
+                {
+                    elapsed += Time.deltaTime;
+                    float t = Mathf.Sin((elapsed / slideDuration) * (Mathf.PI * 0.5f));
+                    float currentTop = Mathf.Lerp(startTop, targetTop, t);
+                    float currentBottom = Mathf.Lerp(startBottom, targetBottom, t);
+
+                    bucketRect.offsetMax = new Vector2(bucketRect.offsetMax.x, -currentTop);
+                    bucketRect.offsetMin = new Vector2(bucketRect.offsetMin.x, currentBottom);
+                    yield return null;
+                }
+
+                bucketRect.offsetMax = new Vector2(bucketRect.offsetMax.x, -targetTop);
+                bucketRect.offsetMin = new Vector2(bucketRect.offsetMin.x, targetBottom);
+            }
+            else
+            {
+                Vector2 startPos = bucketRect.anchoredPosition;
+                Vector2 targetPos = isOnScreen ? onScreenPosition : offScreenPosition;
+
+                Debug.Log($"[MixingBucketController] Sliding bucket RectTransform: {startPos} -> {targetPos}");
+
+                while (elapsed < slideDuration)
+                {
+                    elapsed += Time.deltaTime;
+                    float t = Mathf.Sin((elapsed / slideDuration) * (Mathf.PI * 0.5f));
+                    bucketRect.anchoredPosition = Vector2.Lerp(startPos, targetPos, t);
+                    yield return null;
+                }
+
+                bucketRect.anchoredPosition = targetPos;
             }
 
-            bucketRect.anchoredPosition = targetPos;
+            slideCoroutine = null;
+            Debug.Log($"[MixingBucketController] Slide completed. AnchoredPosition: {bucketRect.anchoredPosition}");
         }
     }
 }

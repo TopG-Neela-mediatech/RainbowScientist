@@ -24,8 +24,8 @@ namespace RainbowScientist.UI
         [SerializeField] private Vector2 offScreenPosition = new Vector2(400f, 0f);
         [SerializeField] private float slideDuration = 0.6f;
 
-        private List<ColorButton> selectedButtons = new List<ColorButton>();
         private VIBGYORColor activeSingleSelection = VIBGYORColor.None;
+        private string lastPulsedColorsLog = "";
 
         /// <summary>
         /// Gets the active paint color in Single-Selection mode.
@@ -33,16 +33,18 @@ namespace RainbowScientist.UI
         public VIBGYORColor ActiveSingleSelection => activeSingleSelection;
 
         /// <summary>
-        /// Triggered when the selected colors for mixing change.
-        /// Passes (selectedColor1, selectedColor2).
+        /// Triggered when a color button is clicked.
         /// </summary>
-        public static event Action<VIBGYORColor, VIBGYORColor> OnMixingSelectionChanged;
+        public static event Action<VIBGYORColor> OnColorClicked;
+
+        private Coroutine slideCoroutine;
 
         private void Awake()
         {
             if (Instance == null)
             {
                 Instance = this;
+                Debug.Log("[ColorPanelController] Instance initialized.");
             }
             else
             {
@@ -63,6 +65,7 @@ namespace RainbowScientist.UI
             if (colorButtons.Count == 0)
             {
                 colorButtons.AddRange(GetComponentsInChildren<ColorButton>());
+                Debug.Log($"[ColorPanelController] Automatically gathered {colorButtons.Count} ColorButtons in children.");
             }
 
             // Register button clicks and lock secondary buttons initially
@@ -77,14 +80,24 @@ namespace RainbowScientist.UI
                 btn.SetUnlockState(isPrimary);
             }
 
+            UpdateButtonVisibilities();
+
             GameManager.OnStateChanged += HandleStateChanged;
+            Debug.Log("[ColorPanelController] Subscribed to GameManager state transitions.");
+
+            // FIX: Direct query of current state at startup to prevent script execution race conditions!
+            if (GameManager.Instance != null)
+            {
+                Debug.Log($"[ColorPanelController] Startup check: Current GameManager state is {GameManager.Instance.CurrentState}. Initializing panel position.");
+                HandleStateChanged(GameState.Intro, GameManager.Instance.CurrentState);
+            }
         }
 
         private void OnDestroy()
         {
             foreach (var btn in colorButtons)
             {
-                btn.OnButtonClicked -= HandleButtonClicked;
+                if (btn != null) btn.OnButtonClicked -= HandleButtonClicked;
             }
             GameManager.OnStateChanged -= HandleStateChanged;
         }
@@ -99,32 +112,81 @@ namespace RainbowScientist.UI
             if (btn != null && !btn.IsUnlocked)
             {
                 btn.SetUnlockState(true);
-                Debug.Log($"[ColorPanelController] Unlocked color: {color} on panel.");
+                btn.gameObject.SetActive(true);
+                Debug.Log($"[ColorPanelController] UNLOCKED: Color button {color} is now active on the panel.");
+            }
+        }
+
+        /// <summary>
+        /// Sets which buttons on the panel should be pulsing to guide the player.
+        /// </summary>
+        public void SetButtonPulses(List<VIBGYORColor> colorsToPulse)
+        {
+            string currentLog = colorsToPulse == null || colorsToPulse.Count == 0 ? "None" : string.Join(", ", colorsToPulse);
+            if (currentLog != lastPulsedColorsLog)
+            {
+                Debug.Log($"[ColorPanelController] Active tutorial button pulse guide changed to: {currentLog}");
+                lastPulsedColorsLog = currentLog;
+            }
+
+            foreach (var btn in colorButtons)
+            {
+                if (btn != null)
+                {
+                    bool shouldPulse = colorsToPulse != null && colorsToPulse.Contains(btn.ColorType);
+                    btn.SetPulseState(shouldPulse);
+                }
+            }
+        }
+
+        private void UpdateButtonVisibilities()
+        {
+            foreach (var btn in colorButtons)
+            {
+                if (btn != null)
+                {
+                    btn.gameObject.SetActive(btn.IsUnlocked);
+                }
             }
         }
 
         private void HandleStateChanged(GameState oldState, GameState newState)
         {
+            Debug.Log($"[ColorPanelController] Reacting to state transition: {oldState} -> {newState}");
+
             // Clear current selections
             ClearAllSelections();
+
+            // Reset visual pulsing
+            SetButtonPulses(null);
+
+            // Stop any ongoing slide operations
+            if (slideCoroutine != null)
+            {
+                StopCoroutine(slideCoroutine);
+                slideCoroutine = null;
+            }
+
+            // Sync visibilities according to unlock state when state shifts
+            UpdateButtonVisibilities();
 
             switch (newState)
             {
                 case GameState.Intro:
                 case GameState.InfoGuide:
-                    StartCoroutine(SlidePanel(offScreenPosition));
+                    Debug.Log("[ColorPanelController] Sliding panel Off-Screen.");
+                    slideCoroutine = StartCoroutine(SlidePanel(offScreenPosition));
                     break;
 
                 case GameState.PrimaryColoring:
-                    StartCoroutine(SlidePanel(onScreenPosition));
-                    break;
-
                 case GameState.SecondaryMixing:
-                    StartCoroutine(SlidePanel(onScreenPosition));
+                    Debug.Log("[ColorPanelController] Sliding panel On-Screen.");
+                    slideCoroutine = StartCoroutine(SlidePanel(onScreenPosition));
                     break;
 
                 case GameState.OutroVictory:
-                    StartCoroutine(SlidePanel(offScreenPosition));
+                    Debug.Log("[ColorPanelController] Sliding panel Off-Screen.");
+                    slideCoroutine = StartCoroutine(SlidePanel(offScreenPosition));
                     break;
             }
         }
@@ -132,58 +194,46 @@ namespace RainbowScientist.UI
         private void HandleButtonClicked(ColorButton clickedButton)
         {
             GameState state = GameManager.Instance.CurrentState;
+            Debug.Log($"[ColorPanelController] Color Button Clicked: {clickedButton.ColorType} while in state {state}");
 
-            if (state == GameState.PrimaryColoring)
+            // Always use single-selection visual logic on the panel
+            foreach (var btn in colorButtons)
             {
-                // Single-selection logic
-                foreach (var btn in colorButtons)
-                {
-                    btn.SetSelection(btn == clickedButton);
-                }
-                activeSingleSelection = clickedButton.ColorType;
-                Debug.Log($"[ColorPanelController] Selected primary color: {activeSingleSelection}");
+                btn.SetSelection(btn == clickedButton);
             }
-            else if (state == GameState.SecondaryMixing)
-            {
-                // Multiple-selection logic (max 2 colors)
-                if (clickedButton.IsSelected)
-                {
-                    clickedButton.SetSelection(false);
-                    selectedButtons.Remove(clickedButton);
-                }
-                else
-                {
-                    if (selectedButtons.Count >= 2)
-                    {
-                        // Remove the oldest selection to keep it capped at 2
-                        ColorButton oldest = selectedButtons[0];
-                        oldest.SetSelection(false);
-                        selectedButtons.RemoveAt(0);
-                    }
+            activeSingleSelection = clickedButton.ColorType;
+            Debug.Log($"[ColorPanelController] Active Single Selection is now: {activeSingleSelection}");
 
-                    clickedButton.SetSelection(true);
-                    selectedButtons.Add(clickedButton);
-                }
-
-                // Alert the Mixing Bucket of the new selection
-                VIBGYORColor c1 = selectedButtons.Count > 0 ? selectedButtons[0].ColorType : VIBGYORColor.None;
-                VIBGYORColor c2 = selectedButtons.Count > 1 ? selectedButtons[1].ColorType : VIBGYORColor.None;
-                
-                OnMixingSelectionChanged?.Invoke(c1, c2);
-            }
+            // Broadcast the click event so the bucket can listen to it during mixing
+            OnColorClicked?.Invoke(activeSingleSelection);
         }
 
-        private void ClearAllSelections()
+        public void ClearAllSelections()
         {
-            selectedButtons.Clear();
+            Debug.Log("[ColorPanelController] Clearing all selections and paint cache.");
             activeSingleSelection = VIBGYORColor.None;
             foreach (var btn in colorButtons)
             {
-                btn.SetSelection(false);
+                if (btn != null) btn.SetSelection(false);
             }
-            
-            // Clear mixing bucket representation
-            OnMixingSelectionChanged?.Invoke(VIBGYORColor.None, VIBGYORColor.None);
+        }
+
+        /// <summary>
+        /// Disables and hides a color button once it has been successfully used/colored.
+        /// </summary>
+        public void DisableAndHideButton(VIBGYORColor color)
+        {
+            ColorButton btn = FindButton(color);
+            if (btn != null)
+            {
+                btn.SetSelection(false);
+                btn.gameObject.SetActive(false);
+                if (activeSingleSelection == color)
+                {
+                    activeSingleSelection = VIBGYORColor.None;
+                }
+                Debug.Log($"[ColorPanelController] Disabled and hid completed color button: {color}");
+            }
         }
 
         private ColorButton FindButton(VIBGYORColor color)
@@ -193,10 +243,16 @@ namespace RainbowScientist.UI
 
         private IEnumerator SlidePanel(Vector2 targetPos)
         {
-            if (panelRect == null) yield break;
+            if (panelRect == null)
+            {
+                Debug.LogWarning("[ColorPanelController] PanelRect is null! Cannot slide.");
+                yield break;
+            }
 
             Vector2 startPos = panelRect.anchoredPosition;
             float elapsed = 0f;
+
+            Debug.Log($"[ColorPanelController] Sliding panel RectTransform: {startPos} -> {targetPos}");
 
             while (elapsed < slideDuration)
             {
@@ -208,6 +264,8 @@ namespace RainbowScientist.UI
             }
 
             panelRect.anchoredPosition = targetPos;
+            slideCoroutine = null;
+            Debug.Log($"[ColorPanelController] Slide completed. AnchoredPosition: {panelRect.anchoredPosition}");
         }
     }
 }
