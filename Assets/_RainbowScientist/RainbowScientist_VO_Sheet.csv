@@ -1,17 +1,33 @@
 voiceover_text,emotion,activity_name,voiceover_title
-"Welcome to the Rainbow Lab, little scientist! Let's help bring this sleepy gray world to life!",Happy,RainbowScientist,OnSelectionScene / OnGameStart 01
-"Hey there, Scientist! Are you ready to fill the sky with beautiful, glowing colors?",Happy,RainbowScientist,OnSelectionScene / OnGameStart 02
-"Welcome back! The world starts as a gray canvas. Let's make it shine with VIBGYOR!",Happy,RainbowScientist,OnSelectionScene / OnGameStart 03
-"Let's look at all the magical colors of the rainbow together. Violet! Indigo! Blue! Green! Yellow! Orange! Red!",Happy,RainbowScientist,OnLevelStart01
-"First, let's paint our primary colors. Choose Red, Yellow, or Blue from your panel!",Happy,RainbowScientist,OnLevelStart02
-"We need primary colors to build our rainbow base! Can you select Red, Yellow, or Blue and tap the landscape?",Happy,RainbowScientist,OnLevelStart03
-"Incredible! You colored the entire rainbow and woke up the sun! You are a master Rainbow Scientist!",Happy,RainbowScientist,OnLevelComplete01
-"Look at those colors shine! You've brought the whole landscape to life. Amazing job!",Happy,RainbowScientist,OnLevelComplete02
-"You did it, Scientist! The world is fully colored and beautiful now. Thank you!",Happy,RainbowScientist,OnLevelComplete03
-"Oh! That color doesn't match this band. Let's check our panel and try another one!",Angry,RainbowScientist,OnIncorrectDrag01
-"Oops! Try selecting a different color for this band!",Angry,RainbowScientist,OnIncorrectDrag02
-"Almost! Try checking your equipped paint brush color again.",Angry,RainbowScientist,OnIncorrectDrag03
-"Beautiful paint splash! That band looks absolutely radiant!",Happy,RainbowScientist,OnCorrectDrag
-"Wow! You painted the primary colors! Now, let's mix colors in our bubbling bucket to discover new ones!",Energy,RainbowScientist,Tutorial01
-"Tap any two colors on your panel to drop them into the bucket. Let's see what they make!",Energy,RainbowScientist,Tutorial02
-"To make Indigo, select your primary Blue and your newly unlocked Violet. Mix them together in the bucket!",Energy,RainbowScientist,Tutorial03
+"Welcome to the Rainbow Lab, little scientist! Let's help bring this sleepy gray world to life!",Welcoming,RainbowScientist,vo_intro_welcome
+"Hey there, Scientist! Are you ready to fill the sky with beautiful, glowing colors?",Happy,RainbowScientist,vo_intro_ready
+Welcome back! The world starts as a gray canvas. Let's make it shine with VIBGYOR!,Welcoming,RainbowScientist,vo_intro_canvas
+Let's look at all the magical colors of the rainbow together!,Informative,RainbowScientist,vo_guide_intro
+Red!,Informative,RainbowScientist,vo_color_red
+Orange!,Informative,RainbowScientist,vo_color_orange
+Yellow!,Informative,RainbowScientist,vo_color_yellow
+Green!,Informative,RainbowScientist,vo_color_green
+Blue!,Informative,RainbowScientist,vo_color_blue
+Indigo!,Informative,RainbowScientist,vo_color_indigo
+Violet!,Informative,RainbowScientist,vo_color_violet
+"First, let's paint our primary colors. Choose Red, Yellow, or Blue from your panel!",Informative,RainbowScientist,vo_primary_instruction
+Tap Red on the panel and color the top band of the rainbow!,Informative,RainbowScientist,vo_primary_red_prompt
+Tap Yellow on the panel to paint the third band!,Informative,RainbowScientist,vo_primary_yellow_prompt
+Tap Blue on the panel to paint the fifth band!,Informative,RainbowScientist,vo_primary_blue_prompt
+"Wow! You painted the primary colors! Now, let's mix colors in our bubbling bucket to discover new ones!",Excited,RainbowScientist,vo_mix_transition
+Tap two colors on your panel to drop them into the bucket. Let's see what they make!,Informative,RainbowScientist,vo_mix_instruction_generic
+"To make Orange, let's select Red and Yellow and drop them in the bucket!",Informative,RainbowScientist,vo_mix_recipe_orange
+"To make Green, let's mix Yellow and Blue together!",Informative,RainbowScientist,vo_mix_recipe_green
+"To make Violet, let's mix Blue and Red together!",Informative,RainbowScientist,vo_mix_recipe_violet
+"To make Indigo, select your primary Blue and your newly unlocked Violet. Mix them together in the bucket!",Informative,RainbowScientist,vo_mix_recipe_indigo
+Wow! Red and Yellow mixed to make Orange!,Excited,RainbowScientist,vo_mix_result_orange
+Look! Yellow and Blue combined to make Green!,Excited,RainbowScientist,vo_mix_result_green
+Magic! Blue and Red mixed to make Violet!,Excited,RainbowScientist,vo_mix_result_violet
+Awesome! Blue and Violet mixed to make Indigo!,Excited,RainbowScientist,vo_mix_result_indigo
+Perfect! Now tap Orange on the panel and paint the second band!,Happy,RainbowScientist,vo_paint_orange
+Awesome! Tap Green on the panel and paint the fourth band!,Happy,RainbowScientist,vo_paint_green
+Excellent! Tap Violet on the panel and paint the bottom band!,Happy,RainbowScientist,vo_paint_violet
+Great! Tap Indigo on the panel and paint the sixth band!,Happy,RainbowScientist,vo_paint_indigo
+Incredible! You colored the entire rainbow and woke up the sun! You are a master Rainbow Scientist!,Proud,RainbowScientist,vo_victory_sun
+Look at those colors shine! You've brought the whole landscape to life. Amazing job!,Proud,RainbowScientist,vo_victory_landscape
+"You did it, Scientist! The world is fully colored and beautiful now. Thank you!",Proud,RainbowScientist,vo_victory_thanks

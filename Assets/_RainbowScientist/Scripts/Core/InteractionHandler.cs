@@ -44,7 +44,7 @@ namespace RainbowScientist.Core
             
             if (rainbowController == null)
             {
-                rainbowController = FindObjectOfType<RainbowController>();
+                rainbowController = FindFirstObjectByType<RainbowController>();
             }
 
             if (rainbowController == null)

@@ -2,10 +2,12 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace RainbowScientist.UI
 {
     using RainbowScientist.Core;
+    using RainbowScientist.Rainbow;
 
     /// <summary>
     /// Controls the right-side color panel.
@@ -26,6 +28,8 @@ namespace RainbowScientist.UI
 
         private VIBGYORColor activeSingleSelection = VIBGYORColor.None;
         private string lastPulsedColorsLog = "";
+        private Coroutine scrollCoroutine;
+        private ScrollRect scrollRect;
 
         /// <summary>
         /// Gets the active paint color in Single-Selection mode.
@@ -51,6 +55,8 @@ namespace RainbowScientist.UI
                 Destroy(gameObject);
                 return;
             }
+
+            scrollRect = GetComponent<ScrollRect>();
             
             // Set initial position off-screen
             if (panelRect != null)
@@ -114,6 +120,9 @@ namespace RainbowScientist.UI
                 btn.SetUnlockState(true);
                 btn.gameObject.SetActive(true);
                 Debug.Log($"[ColorPanelController] UNLOCKED: Color button {color} is now active on the panel.");
+                
+                // Smoothly scroll to bottom to reveal the new button
+                ScrollToBottom(0.8f);
             }
         }
 
@@ -196,6 +205,17 @@ namespace RainbowScientist.UI
             GameState state = GameManager.Instance.CurrentState;
             Debug.Log($"[ColorPanelController] Color Button Clicked: {clickedButton.ColorType} while in state {state}");
 
+            // Validate sequence: reject click if not the correct next color/ingredient
+            if (state == GameState.PrimaryColoring || state == GameState.SecondaryMixing)
+            {
+                if (RainbowController.Instance != null && !RainbowController.Instance.IsCorrectNextColor(clickedButton.ColorType))
+                {
+                    Debug.LogWarning($"[ColorPanelController] Incorrect selection: {clickedButton.ColorType} is not the correct next color/ingredient.");
+                    RainbowController.Instance.PlayIncorrectFeedback(clickedButton.ColorType);
+                    return; // Rejects the click
+                }
+            }
+
             // Always use single-selection visual logic on the panel
             foreach (var btn in colorButtons)
             {
@@ -236,9 +256,46 @@ namespace RainbowScientist.UI
             }
         }
 
-        private ColorButton FindButton(VIBGYORColor color)
+        public ColorButton FindButton(VIBGYORColor color)
         {
             return colorButtons.Find(b => b.ColorType == color);
+        }
+
+        /// <summary>
+        /// Smoothly scrolls the side panel ScrollRect content to the very bottom.
+        /// </summary>
+        public void ScrollToBottom(float duration)
+        {
+            if (scrollCoroutine != null)
+            {
+                StopCoroutine(scrollCoroutine);
+            }
+            scrollCoroutine = StartCoroutine(ScrollToBottomCoroutine(duration));
+        }
+
+        private IEnumerator ScrollToBottomCoroutine(float duration)
+        {
+            if (scrollRect == null) yield break;
+
+            // Wait until the end of the frame so Unity's ContentSizeFitter 
+            // has finished recalculating the new container height!
+            yield return new WaitForEndOfFrame();
+
+            float elapsed = 0f;
+            float startPos = scrollRect.verticalNormalizedPosition;
+            float targetPos = 0f; // 0f is the bottom in Unity ScrollRect
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = elapsed / duration;
+                float tEase = Mathf.Sin(t * Mathf.PI * 0.5f); // Smooth deceleration
+                scrollRect.verticalNormalizedPosition = Mathf.Lerp(startPos, targetPos, tEase);
+                yield return null;
+            }
+
+            scrollRect.verticalNormalizedPosition = targetPos;
+            scrollCoroutine = null;
         }
 
         private IEnumerator SlidePanel(Vector2 targetPos)

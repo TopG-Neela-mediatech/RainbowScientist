@@ -218,8 +218,56 @@ namespace RainbowScientist.Mixing
             Debug.Log($"[MixingBucketController] New Target Color for Mixing: {target}");
             currentTargetColor = target;
 
-            // Get required ingredients
-            List<VIBGYORColor> ingredients = GetIngredientsFor(target);
+            // If target color is already unlocked in the panel, we don't need to mix it!
+            if (ColorPanelController.Instance != null)
+            {
+                var targetBtn = ColorPanelController.Instance.FindButton(target);
+                if (targetBtn != null && targetBtn.IsUnlocked)
+                {
+                    Debug.Log($"[MixingBucketController] Target {target} is already unlocked. Skipping mixing phase.");
+                    ClearBucket(keepIngredients: false);
+                    
+                    // Mark as done so that validation (IsCorrectNextColor) and panel pulsing work correctly
+                    currentMixedColor = target;
+                    mixState = MixingState.Done;
+
+                    if (formulaText != null)
+                    {
+                        formulaText.text = $"{target} is unlocked! Tap it on the panel to paint.";
+                    }
+                    if (resultColorImage != null)
+                    {
+                        resultColorImage.color = GetPaletteColor(target);
+                    }
+                    if (finalColorImage != null)
+                    {
+                        Sprite s = GetSplatSprite(target);
+                        finalColorImage.sprite = s;
+                        finalColorImage.color = Color.white;
+                        finalColorImage.gameObject.SetActive(s != null);
+                    }
+                    return;
+                }
+            }
+
+            VIBGYORColor colorToMix = target;
+
+            // If target is Indigo but Violet is still locked, we must mix Violet first!
+            if (target == VIBGYORColor.Indigo)
+            {
+                if (ColorPanelController.Instance != null)
+                {
+                    var violetBtn = ColorPanelController.Instance.FindButton(VIBGYORColor.Violet);
+                    if (violetBtn != null && !violetBtn.IsUnlocked)
+                    {
+                        Debug.Log("[MixingBucketController] Target is Indigo but Violet is locked! Redirecting bucket to mix Violet first.");
+                        colorToMix = VIBGYORColor.Violet;
+                    }
+                }
+            }
+
+            // Get required ingredients for colorToMix
+            List<VIBGYORColor> ingredients = GetIngredientsFor(colorToMix);
             if (ingredients != null && ingredients.Count == 2)
             {
                 firstIngredient = ingredients[0];
@@ -246,7 +294,7 @@ namespace RainbowScientist.Mixing
 
                 if (finalColorImage != null)
                 {
-                    Sprite s = GetSplatSprite(target);
+                    Sprite s = GetSplatSprite(colorToMix);
                     finalColorImage.sprite = s;
                     finalColorImage.color = new Color(1f, 1f, 1f, 0.75f); // 75% opaque
                     finalColorImage.gameObject.SetActive(s != null);
@@ -254,7 +302,7 @@ namespace RainbowScientist.Mixing
 
                 if (formulaText != null)
                 {
-                    formulaText.text = $"We need to mix {target}! Tap the pulsing color.";
+                    formulaText.text = $"We need to mix {colorToMix}! Tap the pulsing color.";
                 }
             }
         }
@@ -362,6 +410,15 @@ namespace RainbowScientist.Mixing
             }
 
             Debug.Log($"[MixingBucketController] Mixing complete. Unlocked color is: {currentMixedColor}");
+
+            // If we just mixed Violet as a dependency for Indigo, automatically transition the bucket to mix Indigo!
+            if (result == VIBGYORColor.Violet && currentTargetColor == VIBGYORColor.Indigo)
+            {
+                Debug.Log("[MixingBucketController] Violet dependency mixed! Automatically resetting bucket to mix Indigo.");
+                yield return new WaitForSeconds(1.5f); // Let the player see the Violet unlock briefly
+                HandleTargetColorChanged(VIBGYORColor.Indigo);
+                yield break;
+            }
         }
 
         private List<VIBGYORColor> GetIngredientsFor(VIBGYORColor target)

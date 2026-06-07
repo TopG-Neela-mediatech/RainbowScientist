@@ -66,6 +66,7 @@ namespace RainbowScientist.Rainbow
         }
 
         private Coroutine fadeCoroutine;
+        private Coroutine outlineFadeCoroutine;
 
         /// <summary>
         /// Instantly changes target UI images' alpha to reveal/hide the colorful layer.
@@ -152,6 +153,58 @@ namespace RainbowScientist.Rainbow
         }
 
         /// <summary>
+        /// Smoothly fades the outline renderer's alpha to maxPulseAlpha.
+        /// </summary>
+        public void FadeInOutline(float duration)
+        {
+            if (isColored) return;
+
+            Debug.Log($"[RainbowBand-{colorType}] Fading outline alpha to {maxPulseAlpha} over {duration}s");
+
+            StopCoroutines();
+
+            outlineFadeCoroutine = StartCoroutine(FadeOutlineCoroutine(maxPulseAlpha, duration));
+        }
+
+        /// <summary>
+        /// Smoothly fades the outline renderer's alpha to 0.0f.
+        /// </summary>
+        public void FadeOutOutline(float duration)
+        {
+            Debug.Log($"[RainbowBand-{colorType}] Fading outline alpha to 0.0f over {duration}s");
+
+            StopCoroutines();
+
+            outlineFadeCoroutine = StartCoroutine(FadeOutlineCoroutine(0f, duration));
+        }
+
+        private IEnumerator FadeOutlineCoroutine(float targetAlpha, float duration)
+        {
+            if (highlightOutlineRenderer == null)
+            {
+                outlineFadeCoroutine = null;
+                yield break;
+            }
+
+            Color baseColor = highlightOutlineRenderer.color;
+            float startAlpha = baseColor.a;
+            float elapsed = 0f;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                baseColor.a = Mathf.Lerp(startAlpha, targetAlpha, t);
+                highlightOutlineRenderer.color = baseColor;
+                yield return null;
+            }
+
+            baseColor.a = targetAlpha;
+            highlightOutlineRenderer.color = baseColor;
+            outlineFadeCoroutine = null;
+        }
+
+        /// <summary>
         /// Starts the white pulsing outline/glow highlight.
         /// </summary>
         public void StartHighlight()
@@ -166,20 +219,28 @@ namespace RainbowScientist.Rainbow
             pulseCoroutine = StartCoroutine(PulseCoroutine());
         }
 
-        /// <summary>
-        /// Stops the pulsing outline/glow highlight and restores original state.
-        /// </summary>
-        public void StopHighlight()
+        private void StopCoroutines()
         {
-            if (pulseCoroutine == null) return;
-
-            Debug.Log($"[RainbowBand-{colorType}] StopHighlight setting alpha to 0.");
-
             if (pulseCoroutine != null)
             {
                 StopCoroutine(pulseCoroutine);
                 pulseCoroutine = null;
             }
+            if (outlineFadeCoroutine != null)
+            {
+                StopCoroutine(outlineFadeCoroutine);
+                outlineFadeCoroutine = null;
+            }
+        }
+
+        /// <summary>
+        /// Stops the pulsing outline/glow highlight and restores original state.
+        /// </summary>
+        public void StopHighlight()
+        {
+            StopCoroutines();
+
+            Debug.Log($"[RainbowBand-{colorType}] StopHighlight setting alpha to 0.");
 
             if (highlightOutlineRenderer != null)
             {

@@ -29,6 +29,7 @@ namespace RainbowScientist.Rainbow
         public static event System.Action<VIBGYORColor> OnTargetColorChanged;
 
         private VIBGYORColor lastLoggedTarget = VIBGYORColor.None;
+        private VIBGYORColor cachedTargetColor = VIBGYORColor.None;
 
         private void Awake()
         {
@@ -59,6 +60,7 @@ namespace RainbowScientist.Rainbow
             if (GameManager.Instance != null)
             {
                 Debug.Log($"[RainbowController] Startup check: Current GameManager state is {GameManager.Instance.CurrentState}. Initializing sequence.");
+                RecalculateNextTargetColor();
                 HandleStateChanged(GameState.Intro, GameManager.Instance.CurrentState);
             }
             else
@@ -104,23 +106,24 @@ namespace RainbowScientist.Rainbow
                 return false;
             }
 
+            // Validate sequence: Must match the current target color
+            VIBGYORColor targetColor = DetermineNextTargetColor();
+            if (color != targetColor)
+            {
+                Debug.LogWarning($"[RainbowController] Incorrect paint attempt! Target is {targetColor}, but player tried to paint {color}.");
+                PlayIncorrectFeedback(color);
+                return false;
+            }
+
             // Validate that we can color this in the current game state
             GameState activeState = GameManager.Instance.CurrentState;
-            
-            if (activeState == GameState.PrimaryColoring && !IsPrimaryColor(color))
-            {
-                Debug.LogWarning($"[RainbowController] Cannot paint non-primary color {color} in PrimaryColoring state!");
-                return false;
-            }
-            if (activeState == GameState.SecondaryMixing && IsPrimaryColor(color))
-            {
-                Debug.LogWarning($"[RainbowController] Primary color {color} should already be colored during Mixing state!");
-                return false;
-            }
 
             // Paint the band
             targetBand.SetColored(true);
             Debug.Log($"[RainbowController] Successfully colored band: {color}");
+
+            // Recalculate target color immediately after painting
+            RecalculateNextTargetColor();
 
             // Clear selection from the panel since this color is now completed
             if (activeState == GameState.PrimaryColoring)
@@ -144,10 +147,54 @@ namespace RainbowScientist.Rainbow
             // If still in secondary mixing, update target!
             if (GameManager.Instance.CurrentState == GameState.SecondaryMixing)
             {
-                OnTargetColorChanged?.Invoke(DetermineNextTargetColor());
+                OnTargetColorChanged?.Invoke(cachedTargetColor);
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Validates if a color is the correct next interaction choice in the current state.
+        /// </summary>
+        public bool IsCorrectNextColor(VIBGYORColor color)
+        {
+            GameState state = GameManager.Instance.CurrentState;
+            if (state == GameState.PrimaryColoring)
+            {
+                return color == DetermineNextTargetColor();
+            }
+            else if (state == GameState.SecondaryMixing)
+            {
+                if (MixingBucketController.Instance != null)
+                {
+                    VIBGYORColor waitingFor = MixingBucketController.Instance.CurrentWaitingIngredient;
+                    if (waitingFor != VIBGYORColor.None)
+                    {
+                        return color == waitingFor;
+                    }
+                    
+                    VIBGYORColor mixed = MixingBucketController.Instance.CurrentMixedColor;
+                    if (mixed != VIBGYORColor.None)
+                    {
+                        return color == mixed;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Plays incorrect audio / visual feedback when an out-of-sequence action is taken.
+        /// </summary>
+        public void PlayIncorrectFeedback(VIBGYORColor color)
+        {
+            Debug.Log($"[RainbowController] PlayIncorrectFeedback triggered for: {color}");
+
+            // =========================================================================
+            // INTEGRATION HOOK FOR YOUR RUNTIME AUDIO LOADER:
+            // Since you have a persistent runtimeAudioLoader, you can call it here.
+            // e.g., RuntimeAudioLoader.Instance.PlaySFX("incorrect");
+            // =========================================================================
         }
 
         private void HandleStateChanged(GameState oldState, GameState newState)
@@ -157,6 +204,9 @@ namespace RainbowScientist.Rainbow
             // Clear highlights and active routines first
             StopAllCoroutines();
             ClearAllHighlights();
+
+            // Recalculate target color for the new state
+            RecalculateNextTargetColor();
 
             switch (newState)
             {
@@ -171,7 +221,7 @@ namespace RainbowScientist.Rainbow
 
                 case GameState.SecondaryMixing:
                     Debug.Log("[RainbowController] SecondaryMixing state entered. Keeping remaining bands gray until mixed and painted.");
-                    OnTargetColorChanged?.Invoke(DetermineNextTargetColor());
+                    OnTargetColorChanged?.Invoke(cachedTargetColor);
                     break;
 
                 case GameState.OutroVictory:
@@ -199,12 +249,12 @@ namespace RainbowScientist.Rainbow
                     float voDuration = PlayColorVoiceover(color);
                     
                     Debug.Log($"[RainbowController] Cascading guide: Showing band index {i} ({color}) for {voDuration:F2} seconds.");
-                    bands[i].FadeIn(0.5f); // Fade in over 0.5s completely
+                    bands[i].FadeInOutline(0.5f); // Fade in outline over 0.5s completely
                     
                     // Wait for the duration of the voiceover (or the default fallback)
                     yield return new WaitForSeconds(voDuration);
                     
-                    bands[i].SetColored(false); // Turn off completely
+                    bands[i].FadeOutOutline(0.5f); // Fade out outline over 0.5s completely
                 }
                 
                 yield return new WaitForSeconds(pauseBetweenHighlights);
@@ -293,7 +343,12 @@ namespace RainbowScientist.Rainbow
             }
         }
 
-        private VIBGYORColor DetermineNextTargetColor()
+        public VIBGYORColor DetermineNextTargetColor()
+        {
+            return cachedTargetColor;
+        }
+
+        private void RecalculateNextTargetColor()
         {
             GameState state = GameManager.Instance.CurrentState;
             if (state == GameState.PrimaryColoring)
@@ -303,20 +358,28 @@ namespace RainbowScientist.Rainbow
                 foreach (var c in primaries)
                 {
                     RainbowBand band = FindBand(c);
-                    if (band != null && !band.IsColored) return c;
+                    if (band != null && !band.IsColored)
+                    {
+                        cachedTargetColor = c;
+                        return;
+                    }
                 }
             }
             else if (state == GameState.SecondaryMixing)
             {
-                // In Mixing, we go Orange -> Green -> Violet -> Indigo
-                VIBGYORColor[] mixSequence = { VIBGYORColor.Orange, VIBGYORColor.Green, VIBGYORColor.Violet, VIBGYORColor.Indigo };
+                // In Mixing, we go Orange -> Green -> Indigo -> Violet
+                VIBGYORColor[] mixSequence = { VIBGYORColor.Orange, VIBGYORColor.Green, VIBGYORColor.Indigo, VIBGYORColor.Violet };
                 foreach (var c in mixSequence)
                 {
                     RainbowBand band = FindBand(c);
-                    if (band != null && !band.IsColored) return c;
+                    if (band != null && !band.IsColored)
+                    {
+                        cachedTargetColor = c;
+                        return;
+                    }
                 }
             }
-            return VIBGYORColor.None;
+            cachedTargetColor = VIBGYORColor.None;
         }
 
         private List<VIBGYORColor> GetIngredientsFor(VIBGYORColor target)
