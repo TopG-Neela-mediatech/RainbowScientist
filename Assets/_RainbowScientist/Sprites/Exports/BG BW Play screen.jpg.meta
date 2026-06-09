@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: c346db23c07a6bd4b8866e9eba049a77
+guid: e78e5cf62410f4b4c85ba92ad58776a3
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: 5789968082176970478
-    second: Rainbow BG_0
+      213: 9141185110873793344
+    second: BG BW Play screen_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -46,7 +46,7 @@ TextureImporter:
   nPOTScale: 0
   lightmap: 0
   compressionQuality: 50
-  spriteMode: 1
+  spriteMode: 2
   spriteExtrude: 1
   spriteMeshType: 1
   alignment: 0
@@ -139,7 +139,7 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: Rainbow BG_0
+      name: BG BW Play screen_0
       rect:
         serializedVersion: 2
         x: 0
@@ -154,8 +154,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: eee020f4b491a5050800000000000000
-      internalID: 5789968082176970478
+      spriteID: 043e8bf1d630cde70800000000000000
+      internalID: 9141185110873793344
       vertices: []
       indices: 
       edges: []
@@ -164,7 +164,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 5e97eb03825dee720800000000000000
+    spriteID: 
     internalID: 0
     vertices: []
     indices: 
@@ -174,7 +174,7 @@ TextureImporter:
     spriteCustomMetadata:
       entries: []
     nameFileIdTable:
-      Rainbow BG_0: 5789968082176970478
+      BG BW Play screen_0: 9141185110873793344
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 
